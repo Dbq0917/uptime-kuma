@@ -480,6 +480,11 @@ class Monitor extends BeanModel {
         let previousBeat = null;
         let retries = 0;
         this.nextHeartbeatTime = null;
+        this.isStop = false;
+
+        // Aborts the probe currently in flight. Replaced on every start(),
+        // so a probe from a previous run can never write into the new one.
+        this.abortController = new AbortController();
 
         // save the time of the next Heartbeat everytime it is scheduled
         const scheduleHeartbeat = (callback, delayMs) => {
@@ -643,7 +648,10 @@ class Monitor extends BeanModel {
                         validateStatus: (status) => {
                             return checkStatusCode(status, this.getAcceptedStatuscodes());
                         },
-                        signal: axiosAbortSignal((this.timeout + 10) * 1000),
+                        signal: AbortSignal.any([
+                            this.abortController.signal,
+                            axiosAbortSignal((this.timeout + 10) * 1000),
+                        ]),
                     };
 
                     if (bodyValue) {
@@ -1013,6 +1021,14 @@ class Monitor extends BeanModel {
                 }
             }
 
+            // The monitor was paused while this probe was in flight.
+            // Its result must be discarded: no heartbeat, no notification,
+            // no stats or uptime update, and no further scheduling.
+            if (this.isStop) {
+                log.info("monitor", `[${this.name}] isStop = true, discarding the in-flight check result.`);
+                return;
+            }
+
             bean.retries = retries;
 
             log.debug("monitor", `[${this.name}] Check isImportant`);
@@ -1280,8 +1296,9 @@ class Monitor extends BeanModel {
      */
     async stop() {
         clearTimeout(this.heartbeatInterval);
-        this.nextHeartbeat = null;
+        this.nextHeartbeatTime = null;
         this.isStop = true;
+        this.abortController?.abort();
 
         this.prometheus?.remove();
     }
