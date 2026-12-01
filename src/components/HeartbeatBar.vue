@@ -39,7 +39,12 @@
 </template>
 
 <script>
-import { claimHeartbeatHistory, releaseHeartbeatHistory, shouldRequestHistory } from "../heartbeat-history";
+import {
+    applyHeartbeatHistoryResponse,
+    claimHeartbeatHistory,
+    releaseHeartbeatHistory,
+    shouldRequestHistory,
+} from "../heartbeat-history";
 import dayjs from "dayjs";
 import { DOWN, UP, PENDING, MAINTENANCE } from "../util.ts";
 import Tooltip from "./Tooltip.vue";
@@ -403,13 +408,10 @@ export default {
                 return;
             }
             socket.emit("getHeartbeatHistory", this.monitorId, (res) => {
-                if (res?.ok) {
-                    const current = this.$root.heartbeatList[this.monitorId] ?? [];
-                    if (current.length <= 1) {
-                        this.$root.heartbeatList[this.monitorId] = res.data;
-                    }
-                } else {
-                    releaseHeartbeatHistory(requested, this.monitorId);
+                const current = this.$root.heartbeatList[this.monitorId];
+                const merged = applyHeartbeatHistoryResponse(requested, this.monitorId, current, res);
+                if (merged) {
+                    this.$root.heartbeatList[this.monitorId] = merged;
                 }
             });
         },
